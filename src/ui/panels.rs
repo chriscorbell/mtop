@@ -368,6 +368,16 @@ pub fn power(app: &App, buf: &mut Buffer, r: Rect) {
         facts.push(("From charger", format!("{}{of} W", fmt::watts(w))));
     }
 
+    if rails.is_empty() {
+        // A virtual machine, most likely.
+        let body = inner.split_top(1).1;
+        buf.text_ellipsis(inner.x, inner.y, inner.w, "Power isn't reported on this Mac", t.muted());
+        for (row, (name, v)) in facts.iter().enumerate().take(body.h as usize) {
+            pair(buf, body, row as u16, name, v, t);
+        }
+        return;
+    }
+
     // One bar for everything, as long as the draw compares to its recent peak.
     let scale = nice_ceil(app.hist.power.max(600).max(p.system.unwrap_or(known)).max(5.0));
     let min_w = 14;

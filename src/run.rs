@@ -66,13 +66,18 @@ fn print_json(args: &Args, cfg: &Config) -> io::Result<()> {
     let mut out = io::stdout().lock();
     let every = Duration::from_millis(cfg.interval_ms);
     let mut next = Instant::now() + every;
-    for _ in 0..args.count.unwrap_or(1) {
+    let mut left = args.count.unwrap_or(1);
+    loop {
         std::thread::sleep(next.saturating_duration_since(Instant::now()));
         next += every;
         writeln!(out, "{}", json::snapshot(&source.sample()))?;
         out.flush()?;
+        // Starting from zero, this never gets to one.
+        if left == 1 {
+            return Ok(());
+        }
+        left = left.saturating_sub(1);
     }
-    Ok(())
 }
 
 fn bench(args: &Args, cfg: &Config) -> io::Result<()> {

@@ -315,7 +315,13 @@ impl Mac {
         // The chip's own counter where there is one, or the sum over apps.
         s.ane.watts = r.ane_watts.or(s.ane.watts);
         s.power.cpu = r.cpu_watts;
-        if s.power.cpu.is_none() {
+        if s.procs.iter().all(|p| p.energy_j == 0.0) {
+            // Virtual machines have no energy counters, so zero means unknown.
+            s.ane.watts = r.ane_watts;
+            for p in &mut s.procs {
+                p.watts = None;
+            }
+        } else if s.power.cpu.is_none() {
             // Chips from the M5 on report zero here even to root. The kernel
             // still bills energy to processes, so add those up, and assume the
             // same rate for CPU time that belongs to none of them.

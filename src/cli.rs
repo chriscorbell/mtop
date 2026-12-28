@@ -18,7 +18,7 @@ Usage: mtop [options]
       --no-mouse           leave the mouse to the terminal
 
   -j, --json               print readings as JSON, one object per line, instead of the screen
-  -n, --count N            stop after N readings (default 1 with --json)
+  -n, --count N            stop after N readings (default 1 with --json, where 0 means never)
       --svg FILE           save the screen as an SVG after N readings (default 5)
       --size WxH           screen size for --svg (default 160x48)
       --keys KEYS          keys to press before --svg, such as \"t/cargo<enter>\"
@@ -142,7 +142,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
             "-n" | "--count" => {
                 let v = value("a number")?;
                 out.count = match v.parse() {
-                    Ok(n) if n > 0 => Some(n),
+                    Ok(n) => Some(n),
                     _ => return Err(format!("\"{v}\" isn't a number of readings")),
                 };
             }
@@ -152,6 +152,9 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
         if inline.is_some() {
             return Err(format!("{key} doesn't take a value"));
         }
+    }
+    if out.count == Some(0) && out.mode != Mode::Json {
+        return Err("only --json can go on forever with -n 0".into());
     }
     Ok(Command::Run(out))
 }
@@ -183,6 +186,7 @@ mod tests {
         );
         assert_eq!(a.panels, Some(vec![Panel::Cpu, Panel::Proc]));
         assert_eq!(a.mode, Mode::Json);
+        assert_eq!(run("-n 0 -j").unwrap().count, Some(0));
         assert_eq!(run("--svg out.svg").unwrap().mode, Mode::Svg("out.svg".into()));
     }
 
