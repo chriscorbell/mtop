@@ -150,7 +150,7 @@ struct Hidden {
 /// otherwise since they started.
 fn ratio(recent: (u64, u64), total: (u64, u64)) -> Option<f32> {
     let (n, d) = if recent.1 > 1_000_000 { recent } else { total };
-    (d > 0).then(|| n as f32 / d as f32)
+    (d > 0).then_some(n as f32 / d as f32)
 }
 
 /// What other collectors contribute to the table.

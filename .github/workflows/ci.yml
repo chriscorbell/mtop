@@ -13,7 +13,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal -c clippy,rustfmt -t aarch64-apple-darwin && rustup default stable
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
@@ -30,10 +30,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, macos-15, macos-26]
+        os: [macos-15, macos-26]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: cargo test
       - run: cargo build --release
       - name: Take real readings
@@ -43,7 +43,7 @@ jobs:
           ./target/release/mtop --json -n 3 | tail -1 > reading.json
           python3 .github/check-reading.py reading.json
           ./target/release/mtop --svg screen.svg -n 5 --size 150x45
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.os }}
           path: |
