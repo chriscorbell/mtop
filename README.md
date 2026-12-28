@@ -51,7 +51,7 @@ Measured against btop 1.4.8, built from source with GPU support:
 
 <sub>M5 Pro, macOS 27.2.1, about 985 processes, every panel open in both, a 160×48 terminal. Each run measured 20 seconds after a 5-second warm-up (7 after 3 at 100 ms), and the CPU figure includes helper processes. The ranges cover repeated runs.</sub>
 
-btop's own list shows much smaller numbers, because it divides a process's CPU by the number of cores unless you turn on `proc_per_core`. mtop counts 100% as one core, like Activity Monitor and `top`. To match btop, set `cpu_percent` to the whole machine in the options.
+btop's own list shows much smaller numbers, because it divides a process's CPU by the number of cores unless you turn on `proc_per_core`. mtop counts 100% as one core, like Activity Monitor and `top`. To match btop, press `o` and set **Process CPU %** to `machine`.
 
 `mtop --bench` prints what each kind of reading costs on your Mac.
 
