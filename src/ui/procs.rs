@@ -96,12 +96,12 @@ pub fn draw(app: &mut App, buf: &mut Buffer, r: Rect) {
     let shown = app.rows.iter().filter(|r| !r.context).count();
     let total = app.snap.procs.len();
     let count = if shown == total { format!("{total}") } else { format!("{shown} of {total}") };
-    let mut right: Spans = vec![(count.into(), t.text())];
-    let running: u32 = app.snap.procs.iter().map(|p| p.threads).sum();
-    right.push((format!("  {running} threads").into(), t.muted()));
+    let mut subtitle: Spans = vec![(count.into(), t.text())];
     if app.cfg.only_mine {
-        right.push(("  only mine".into(), Style::fg(t.accent)));
+        subtitle.push(("  only mine".into(), Style::fg(t.accent)));
     }
+    let running: u32 = app.snap.procs.iter().map(|p| p.threads).sum();
+    subtitle.push((format!("  {running} threads").into(), t.muted()));
     let mut bottom: Spans = Vec::new();
     if app.editing || !app.filter_text.is_empty() {
         let max = r.w.saturating_sub(12) as usize;
@@ -114,7 +114,8 @@ pub fn draw(app: &mut App, buf: &mut Buffer, r: Rect) {
             bottom.push(("▏".into(), Style::fg(t.accent)));
         }
     }
-    let inner = frame(buf, r, &t, Frame { title: "Processes", color: t.accent, subtitle: "", right, bottom });
+    let right = sorter(app, r, &t);
+    let inner = frame(buf, r, &t, Frame { title: "Processes", color: t.accent, subtitle, right, bottom });
     if inner.h < 2 {
         return;
     }
@@ -127,9 +128,10 @@ pub fn draw(app: &mut App, buf: &mut Buffer, r: Rect) {
 
     let (head, body) = table.split_top(1);
     let list_w = body.w.saturating_sub(1);
-    let p = plan(Rect { w: list_w, ..body }, app.cfg.sort, app.cfg.sparklines);
+    let sort = app.cfg.sort.column();
+    let p = plan(Rect { w: list_w, ..body }, sort, app.cfg.sparklines);
     for (c, x, w) in &p.cols {
-        let active = c.sort == app.cfg.sort;
+        let active = c.sort == sort;
         let style = if active { Style::fg(t.accent).bold() } else { t.muted() };
         let arrow = if c.sort.descends() != app.cfg.reverse { "▾" } else { "▴" };
         let label = if active { format!("{}{arrow}", c.title) } else { c.title.to_string() };
@@ -139,7 +141,8 @@ pub fn draw(app: &mut App, buf: &mut Buffer, r: Rect) {
             // The arrow may use the gap before the column.
             buf.text_right(x + w, head.y, &label, style);
         }
-        app.hits.push((Rect::new(*x, head.y, *w, 1), Action::SortBy(c.sort)));
+        let click = if active { Action::Reverse } else { Action::SortBy(c.sort) };
+        app.hits.push((Rect::new(*x, head.y, *w, 1), click));
     }
 
     app.proc_area = r;
@@ -169,6 +172,28 @@ pub fn draw(app: &mut App, buf: &mut Buffer, r: Rect) {
         app.hits.push((line, Action::Select(row.pid)));
     }
     scrollbar(buf, Rect::new(body.right() - 1, body.y, 1, body.h), app.offset, app.rows.len(), &t);
+}
+
+/// Shows what the list is sorted by, with arrows to change it like btop has.
+/// Meant for the right end of the title line.
+fn sorter<'a>(app: &mut App, r: Rect, t: &Theme) -> Spans<'a> {
+    // As wide as the longest name, so the arrows hold still while you click.
+    let name = format!(" {:^10} ", app.cfg.sort.key());
+    let arrow = Style::fg(t.accent).bold();
+    let mut out: Spans = vec![("←".into(), arrow), (name.into(), t.text().bold()), ("→".into(), arrow)];
+    if r.w < 32 {
+        return Vec::new();
+    }
+    let x = r.right() - 2 - spans_width(&out);
+    app.hits.push((Rect::new(x, r.y, 4, 1), Action::SortNext(false)));
+    app.hits.push((Rect::new(r.right() - 6, r.y, 4, 1), Action::SortNext(true)));
+    if r.w >= 48 {
+        let on = app.cfg.reverse;
+        let rest = if on { Style::fg(t.accent) } else { t.muted() };
+        out.splice(0..0, [("r".into(), arrow), ("everse".into(), rest), ("  ".into(), rest)]);
+        app.hits.push((Rect::new(x - 9, r.y, 7, 1), Action::Reverse));
+    }
+    out
 }
 
 fn scrollbar(buf: &mut Buffer, r: Rect, offset: usize, total: usize, t: &Theme) {
@@ -221,7 +246,7 @@ fn draw_row(
                 let v = if l.time == 0.0 { "·".into() } else { fmt::cpu_time(l.time) };
                 buf.text_right(right, y, &v, quiet);
             }
-            Sort::Cpu => {
+            Sort::Cpu | Sort::CpuLazy => {
                 let style = heat(l.cpu, t.cpu.pct(l.cpu), quiet);
                 let x = buf.text_right(right, y, &fmt::percent(l.cpu / cores), style);
                 if p.estimated && !row.collapsed && l.cpu >= 0.1 {
@@ -478,6 +503,7 @@ mod tests {
     fn columns_adapt_and_never_overflow() {
         for w in 10..220 {
             for sort in Sort::ALL {
+                let sort = sort.column();
                 let p = plan(Rect::new(3, 0, w, 10), sort, true);
                 let (_, x, cw) = p.cols.last().unwrap();
                 assert!(x + cw <= 3 + w + 1, "{w} {sort:?}");

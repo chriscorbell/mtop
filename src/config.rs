@@ -35,7 +35,10 @@ impl Panel {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Sort {
+    /// What it uses right now.
     Cpu,
+    /// What it has used on average since it started, which moves around less.
+    CpuLazy,
     Gpu,
     Mem,
     Power,
@@ -49,8 +52,9 @@ pub enum Sort {
 }
 
 impl Sort {
-    pub const ALL: [Sort; 11] = [
+    pub const ALL: [Sort; 12] = [
         Sort::Cpu,
+        Sort::CpuLazy,
         Sort::Gpu,
         Sort::Mem,
         Sort::Power,
@@ -65,7 +69,9 @@ impl Sort {
 
     pub fn key(self) -> &'static str {
         match self {
-            Sort::Cpu => "cpu",
+            // The names btop uses.
+            Sort::Cpu => "cpu direct",
+            Sort::CpuLazy => "cpu lazy",
             Sort::Gpu => "gpu",
             Sort::Mem => "memory",
             Sort::Power => "power",
@@ -77,6 +83,19 @@ impl Sort {
             Sort::Name => "name",
             Sort::User => "user",
         }
+    }
+
+    /// Accepts the start of a name too, so "cpu" and "mem" work.
+    pub fn find(name: &str) -> Option<Sort> {
+        let name = name.replace('-', " ");
+        let named = |s: &Sort| s.key() == name;
+        let short = |s: &Sort| name.len() > 2 && s.key().starts_with(&name);
+        Sort::ALL.into_iter().find(named).or_else(|| Sort::ALL.into_iter().find(short))
+    }
+
+    /// The column that shows what this sorts by.
+    pub fn column(self) -> Sort {
+        if self == Sort::CpuLazy { Sort::Cpu } else { self }
     }
 
     /// Text columns read best A to Z, numbers largest first.
@@ -312,7 +331,7 @@ impl Config {
             };
             let (key, value) = (key.trim(), value.trim().trim_matches('"'));
             let result = match key {
-                "sort" => match Sort::ALL.into_iter().find(|s| s.key() == value) {
+                "sort" => match Sort::find(value) {
                     Some(s) => {
                         c.sort = s;
                         Ok(())
@@ -369,7 +388,7 @@ impl Config {
         for s in SETTINGS {
             line(s.help, s.key, s.value(self));
         }
-        line("Column to sort processes by", "sort", self.sort.key().into());
+        line("Lazy is the average since a process started", "sort", self.sort.key().into());
         line("Flip that column's usual direction", "reverse", self.reverse.to_string());
         let panels: Vec<String> = self.panels.iter().map(|p| format!("\"{}\"", p.key())).collect();
         line("Panels to show", "panels", format!("[{}]", panels.join(", ")));
@@ -455,6 +474,22 @@ mod tests {
         assert_eq!(c.interval_ms, 1000);
         assert_eq!(c.panels, [Panel::Cpu]);
         assert_eq!(problems.len(), 5, "{problems:?}");
+    }
+
+    #[test]
+    fn sort_names() {
+        for (name, sort) in [
+            ("cpu", Some(Sort::Cpu)),
+            ("cpu lazy", Some(Sort::CpuLazy)),
+            ("cpu-lazy", Some(Sort::CpuLazy)),
+            ("mem", Some(Sort::Mem)),
+            ("pid", Some(Sort::Pid)),
+            ("p", None),
+            ("size", None),
+        ] {
+            assert_eq!(Sort::find(name), sort, "{name}");
+        }
+        assert!(Sort::ALL.iter().all(|s| Sort::find(s.key()) == Some(*s)));
     }
 
     #[test]

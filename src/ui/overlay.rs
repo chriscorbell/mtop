@@ -41,7 +41,7 @@ fn dialog(
     let r = area.centered(w, h);
     buf.fill(r, ' ', t.text().on(t.bg));
     let bottom = vec![(hint.to_string().into(), t.muted())];
-    let inner = frame(buf, r, t, Frame { title, color: t.accent, subtitle: "", right: vec![], bottom });
+    let inner = frame(buf, r, t, Frame { title, color: t.accent, subtitle: vec![], right: vec![], bottom });
     // Clicks inside the dialog must not close it.
     app.hits.push((r, Action::Nothing));
     inner
@@ -57,7 +57,8 @@ const HELP: [(&str, Keys); 3] = [
             ("enter", "details"),
             ("/ f", "filter"),
             ("← → h l", "sort by another column"),
-            ("c g m w", "by CPU GPU memory watts"),
+            ("c", "by CPU, again for lazy"),
+            ("g m w", "by GPU memory watts"),
             ("r", "reverse the order"),
             ("t", "tree view, space folds"),
             ("a", "arguments on or off"),

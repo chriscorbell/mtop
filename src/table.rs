@@ -29,6 +29,8 @@ pub struct Row {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Load {
     pub cpu: f32,
+    /// Average CPU use since it started.
+    pub average: f32,
     pub gpu: f32,
     pub mem: u64,
     pub watts: Option<f32>,
@@ -39,9 +41,14 @@ pub struct Load {
 }
 
 impl Load {
-    fn of(p: &Proc) -> Load {
+    fn of(s: &Snapshot, p: &Proc) -> Load {
+        let start = if p.info.start > 0 { p.info.start / 1_000_000 } else { s.host.boot_time };
+        let age = s.wall.saturating_sub(start).max(1);
         Load {
             cpu: p.cpu,
+            // macOS won't say how long the kernel has run, but its recent
+            // average is much the same.
+            average: if p.cpu_time > 0.0 { (p.cpu_time / age as f64 * 100.0) as f32 } else { recent(p) },
             gpu: p.gpu,
             mem: p.mem,
             watts: p.watts,
@@ -54,6 +61,7 @@ impl Load {
 
     fn add(&mut self, o: &Load) {
         self.cpu += o.cpu;
+        self.average += o.average;
         self.gpu += o.gpu;
         self.mem += o.mem;
         self.watts = match (self.watts, o.watts) {
@@ -64,6 +72,25 @@ impl Load {
         self.disk += o.disk;
         self.threads += o.threads;
         self.time += o.time;
+    }
+}
+
+/// The average of the little graph next to a process.
+fn recent(p: &Proc) -> f32 {
+    p.spark.iter().map(|v| *v as f32).sum::<f32>() / p.spark.len() as f32
+}
+
+/// An average over days hides whatever is hogging the CPU right now, so a
+/// process that has been busier than anything on top goes first.
+fn busy_first(rows: &mut [Row], procs: &[Proc]) {
+    let busy = |r: &Row| recent(&procs[r.index]);
+    let bar = rows.iter().take(6).map(busy).fold(30.0, f32::max);
+    let mut front = 0;
+    for i in 6..rows.len() {
+        if busy(&rows[i]) > bar {
+            rows[front..=i].rotate_right(1);
+            front += 1;
+        }
     }
 }
 
@@ -87,12 +114,15 @@ pub fn build(s: &Snapshot, cfg: &Config, filter: &Filter, collapsed: &HashSet<i3
             has_children: false,
             collapsed: false,
             context: false,
-            load: Load::of(p),
+            load: Load::of(s, p),
         })
         .collect();
     rows.sort_unstable_by(|a, b| {
         compare(cfg.sort, descending, (&s.procs[a.index], &a.load), (&s.procs[b.index], &b.load))
     });
+    if cfg.sort == Sort::CpuLazy && descending {
+        busy_first(&mut rows, &s.procs);
+    }
     rows
 }
 
@@ -103,6 +133,7 @@ fn compare(sort: Sort, descending: bool, a: (&Proc, &Load), b: (&Proc, &Load)) -
     };
     let order = match sort {
         Sort::Cpu => la.cpu.total_cmp(&lb.cpu),
+        Sort::CpuLazy => la.average.total_cmp(&lb.average),
         Sort::Gpu => la.gpu.total_cmp(&lb.gpu),
         Sort::Mem => la.mem.cmp(&lb.mem),
         // Unknown sorts below zero.
@@ -154,7 +185,7 @@ fn tree(
     }
     let matched: Vec<bool> = procs.iter().map(wanted).collect();
     let mut keep = matched.clone();
-    let mut total: Vec<Load> = procs.iter().map(Load::of).collect();
+    let mut total: Vec<Load> = procs.iter().map(|p| Load::of(s, p)).collect();
     for &i in order.iter().rev() {
         if let Some(p) = parent(i) {
             let sum = total[i];
@@ -192,7 +223,7 @@ fn tree(
             has_children: !kids.is_empty(),
             collapsed: is_collapsed,
             context: !matched[i],
-            load: if is_collapsed { total[i] } else { Load::of(&procs[i]) },
+            load: if is_collapsed { total[i] } else { Load::of(s, &procs[i]) },
         });
         if !is_collapsed {
             let more = if !last && depth > 0 && depth < 64 { guides | 1 << depth } else { guides };
@@ -205,7 +236,7 @@ fn tree(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Host, ProcInfo};
+    use crate::model::{Host, ProcInfo, SPARK};
     use std::sync::Arc;
 
     fn snapshot(list: &[(i32, i32, &str, f32)]) -> Snapshot {
@@ -246,6 +277,30 @@ mod tests {
         c.reverse = false;
         c.sort = Sort::Name;
         assert_eq!(pids(&build(&s, &c, &Filter::default(), &none))[..2], [20, 12]);
+    }
+
+    #[test]
+    fn lazy_sorting() {
+        let mut s = snapshot(LIST);
+        s.wall = 1000;
+        // Seconds of CPU time and of life.
+        for (pid, used, age) in
+            [(10, 90.0, 100), (11, 50.0, 100), (12, 9.0, 900), (13, 1.0, 100), (20, 90.0, 900)]
+        {
+            let p = s.procs.iter_mut().find(|p| p.pid == pid).unwrap();
+            p.cpu_time = used;
+            Arc::get_mut(&mut p.info).unwrap().start = (1000 - age) * 1_000_000;
+        }
+        let quiet = (100..110).map(|pid| Proc { pid, cpu_time: 20.0, ..s.procs[2].clone() });
+        s.procs.extend(quiet.collect::<Vec<_>>());
+        let c = Config { sort: Sort::CpuLazy, ..Config::default() };
+        let order = |s: &Snapshot| pids(&build(s, &c, &Filter::default(), &HashSet::new()));
+        // By average, whatever they use now.
+        assert_eq!(order(&s)[..3], [10, 11, 100]);
+        assert!(order(&s).iter().position(|p| *p == 12) > Some(12));
+        // Unless one keeps hogging the CPU.
+        s.procs.iter_mut().find(|p| p.pid == 12).unwrap().spark = [90; SPARK];
+        assert_eq!(order(&s)[..3], [12, 10, 11]);
     }
 
     #[test]

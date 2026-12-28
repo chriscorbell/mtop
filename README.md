@@ -43,12 +43,15 @@ Measured against btop 1.4.8, built from source with GPU support:
 |---|---|---|
 | CPU, updating every second | 1.6–2.1% of one core | 3.0–3.4% |
 | CPU, updating every 2 seconds | 1.2–1.4% | 1.6–1.8% |
+| CPU, updating every 100 ms | 5–7% | 26–29% |
 | Power, updating every second | 4 mW | 12 mW |
 | Sent to the terminal | 9 KB/s | 29 KB/s |
 | Time to the first full screen | 20–45 ms | 245–250 ms |
 | Memory | 10–11 MB | 9–10 MB |
 
-<sub>M5 Pro, macOS 27.2.1, about 985 processes, every panel open in both, a 160×48 terminal. Each run measured 20 seconds after a 5-second warm-up, and the CPU figure includes helper processes. The ranges cover repeated runs.</sub>
+<sub>M5 Pro, macOS 27.2.1, about 985 processes, every panel open in both, a 160×48 terminal. Each run measured 20 seconds after a 5-second warm-up (7 after 3 at 100 ms), and the CPU figure includes helper processes. The ranges cover repeated runs.</sub>
+
+btop's own list shows much smaller numbers, because it divides a process's CPU by the number of cores unless you turn on `proc_per_core`. mtop counts 100% as one core, like Activity Monitor and `top`. To match btop, set `cpu_percent` to the whole machine in the options.
 
 `mtop --bench` prints what each kind of reading costs on your Mac.
 
@@ -62,7 +65,8 @@ Press `?` for the full list. The mouse works too: click a column to sort by it, 
 | `enter` | details: graphs, energy, open connections, instructions per cycle |
 | `/` | filter |
 | `←` `→` | sort by another column. `r` reverses it |
-| `c` `g` `m` `w` | sort by CPU, GPU, memory or watts |
+| `c` | sort by CPU: `cpu direct` is use right now, and `c` again gives `cpu lazy` |
+| `g` `m` `w` | sort by GPU, memory or watts |
 | `t` | tree view. `space` folds a branch |
 | `x` `X` | send TERM or KILL, after asking. The list has the other signals too |
 | `n` | change the nice value |
@@ -73,6 +77,8 @@ Press `?` for the full list. The mouse works too: click a column to sort by it, 
 | `T` | next theme |
 | `S` | save the screen as an SVG |
 | `o` | options |
+
+`cpu lazy` works as in btop. It sorts by average use since each process started, so the list holds still, and moves up anything that's hogging the CPU now. The arrows in the top right corner of the process list step through every order.
 
 ### Filters
 

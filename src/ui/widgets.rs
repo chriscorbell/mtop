@@ -31,8 +31,8 @@ pub fn fit_spans(mut spans: Spans, max: u16) -> Spans {
 pub struct Frame<'a> {
     pub title: &'a str,
     pub color: Color,
-    /// Shown after the title, dimmer.
-    pub subtitle: &'a str,
+    /// Shown after the title.
+    pub subtitle: Spans<'a>,
     /// Most important first; what doesn't fit is dropped from the end.
     pub right: Spans<'a>,
     pub bottom: Spans<'a>,
@@ -76,9 +76,9 @@ pub fn frame(buf: &mut Buffer, r: Rect, t: &Theme, f: Frame) -> Rect {
         buf.set(x + w, r.y, ' ', line);
         space = space.saturating_sub(w + 2);
     }
-    let sub = width(f.subtitle) as u16;
-    if sub > 0 && sub < space {
-        let x = buf.text(left, r.y, sub, f.subtitle, t.muted());
+    let subtitle = fit_spans(f.subtitle, space.saturating_sub(1));
+    if !subtitle.is_empty() {
+        let x = draw_spans(buf, left, r.y, space, &subtitle);
         buf.set(x, r.y, ' ', line);
     }
     let bottom = fit_spans(f.bottom, room);
@@ -317,7 +317,7 @@ mod tests {
             let f = Frame {
                 title: "Memory",
                 color: t.accent,
-                subtitle: "sub",
+                subtitle: vec![("sub".into(), Style::default())],
                 right: vec![("31.2 GB".into(), t.text()), (" / 48 GB".into(), t.muted())],
                 bottom: vec![("swap 0 B".into(), t.muted())],
             };

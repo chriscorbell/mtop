@@ -87,6 +87,11 @@ mod kinfo {
 }
 
 const P_TRANSLATED: u32 = 0x20000;
+/// Seconds a sleeping process may go without another look. That only happens at
+/// fast refresh rates: from twice this on, everything is read every time.
+const NAP: f64 = 0.5;
+/// Idle readings in a row before a process counts as sleeping.
+const ASLEEP: u8 = 5;
 const PS_INTERVAL: Duration = Duration::from_secs(10);
 
 struct Tracked {
@@ -94,6 +99,13 @@ struct Tracked {
     comm: [u8; 16],
     start: u64,
     prev: Option<Usage>,
+    /// When `prev` was read.
+    at: Instant,
+    /// How many readings in a row found that it had done nothing.
+    idle: u8,
+    /// Its coalition has members we can't see into. What those use is worked
+    /// out from what's left, so this one has to be current.
+    shared: bool,
     spark: [u8; SPARK],
     /// What `ps` says about it, if that was needed.
     ps: Option<PsUsage>,
@@ -113,6 +125,10 @@ struct Usage {
     written: u64,
     instructions: u64,
     cycles: u64,
+    footprint: u64,
+    footprint_peak: u64,
+    resident: u64,
+    neural: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -144,6 +160,27 @@ struct Hidden {
     watts: f32,
     read: f64,
     written: f64,
+}
+
+/// What a process has used so far, or `None` if we may not know.
+fn usage(pid: i32, flavor: i32) -> Option<Usage> {
+    let mut ru = Rusage::default();
+    if unsafe { proc_pid_rusage(pid, flavor, (&raw mut ru).cast()) } != 0 {
+        return None;
+    }
+    Some(Usage {
+        cpu: ru.user_time + ru.system_time,
+        fast: ru.user_ptime + ru.system_ptime,
+        energy: if flavor == 6 { ru.energy_nj } else { ru.billed_energy },
+        read: ru.disk_read,
+        written: ru.disk_written,
+        instructions: ru.instructions,
+        cycles: ru.cycles,
+        footprint: ru.phys_footprint,
+        footprint_peak: ru.max_phys_footprint,
+        resident: ru.resident_size,
+        neural: ru.neural_footprint,
+    })
 }
 
 /// A ratio of two counters over the last interval if that saw real work, and
@@ -190,8 +227,12 @@ impl ProcReader {
             self.raw = raw;
             return (Vec::new(), None);
         }
+        // Taken here because other collectors run first, and take longer some
+        // times than others.
+        let now = Instant::now();
+        let turns = (NAP / dt).round().max(1.0) as u64;
         let list = raw.as_chunks::<{ kinfo::SIZE }>().0;
-        let mut out: Vec<Proc> = list.iter().map(|k| self.one(k, dt, extra)).collect();
+        let mut out: Vec<Proc> = list.iter().map(|k| self.one(k, now, turns, extra)).collect();
         self.raw = raw;
         let generation = self.generation;
         self.known.retain(|_, t| t.seen == generation);
@@ -236,6 +277,11 @@ impl ProcReader {
             any = true;
             if !hidden.is_empty() {
                 let visible = group.iter().map(|g| g.1).filter(|i| !procs[*i].limited);
+                for p in visible.clone().map(|i| &procs[i]) {
+                    if let Some(t) = self.known.get_mut(&p.pid) {
+                        t.shared = true;
+                    }
+                }
                 let (mut cpu, mut mem, mut watts, mut disk) = (0.0, 0, 0.0, (0.0, 0.0));
                 for p in visible.map(|i| &procs[i]) {
                     cpu += p.cpu;
@@ -326,7 +372,7 @@ impl ProcReader {
         }
     }
 
-    fn one(&mut self, k: &[u8], dt: f64, extra: &Extra) -> Proc {
+    fn one(&mut self, k: &[u8], at: Instant, turns: u64, extra: &Extra) -> Proc {
         let u32_at = |o: usize| u32::from_le_bytes(k[o..o + 4].try_into().unwrap());
         let sec = u64::from_le_bytes(k[kinfo::START_SEC..kinfo::START_SEC + 8].try_into().unwrap());
         let start = sec * 1_000_000 + u32_at(kinfo::START_USEC) as u64;
@@ -340,11 +386,24 @@ impl ProcReader {
             let info = self.look_up(pid, uid, start, &comm, u32_at(kinfo::FLAG) & P_TRANSLATED != 0);
             let coalition = Coalitions::of(pid);
             let old = self.known.remove(&pid).filter(|t| t.start == start);
-            let (prev, spark, ps) = old.map_or((None, [0; SPARK], None), |t| (t.prev, t.spark, t.ps));
-            self.known.insert(
-                pid,
-                Tracked { info, comm, start, prev, spark, ps, denied: false, coalition, threads: 0, seen: 0 },
-            );
+            let (prev, was_at, spark, ps) =
+                old.map_or((None, at, [0; SPARK], None), |t| (t.prev, t.at, t.spark, t.ps));
+            let new = Tracked {
+                info,
+                comm,
+                start,
+                prev,
+                at: was_at,
+                idle: 0,
+                shared: false,
+                spark,
+                ps,
+                denied: false,
+                coalition,
+                threads: 0,
+                seen: 0,
+            };
+            self.known.insert(pid, new);
         }
         let t = self.known.get_mut(&pid).expect("just inserted");
         t.seen = self.generation;
@@ -366,27 +425,29 @@ impl ProcReader {
             (p.net_rx, p.net_tx) = (*rx, *tx);
         }
 
-        let mut ru = Rusage::default();
-        let allowed = !t.denied && unsafe { proc_pid_rusage(pid, self.flavor, (&raw mut ru).cast()) } == 0;
-        if allowed {
-            let v6 = self.flavor == 6;
-            let now = Usage {
-                cpu: ru.user_time + ru.system_time,
-                fast: ru.user_ptime + ru.system_ptime,
-                energy: if v6 { ru.energy_nj } else { ru.billed_energy },
-                read: ru.disk_read,
-                written: ru.disk_written,
-                instructions: ru.instructions,
-                cycles: ru.cycles,
-            };
+        // Most of the cost is here, and most processes are asleep. Taking turns
+        // keeps the cost of each reading even.
+        let napping = t.idle >= ASLEEP && !t.shared && !(self.generation + pid as u64).is_multiple_of(turns);
+        let v6 = self.flavor == 6;
+        let now = match () {
+            _ if napping => t.prev,
+            _ if t.denied => None,
+            _ => usage(pid, self.flavor),
+        };
+        if let Some(now) = now {
             let was = t.prev.replace(now).unwrap_or(now);
+            let dt = at.duration_since(t.at).as_secs_f64().max(0.001);
+            if !napping {
+                t.at = at;
+                t.idle = if now.cpu == was.cpu { t.idle.saturating_add(1) } else { 0 };
+            }
             let per_sec = |a: u64, b: u64| a.saturating_sub(b) as f64 / dt;
             p.cpu = (per_sec(now.cpu, was.cpu) * self.ns_per_tick / 1e9 * 100.0) as f32;
             p.cpu_time = now.cpu as f64 * self.ns_per_tick / 1e9;
-            p.mem = ru.phys_footprint;
-            p.mem_peak = ru.max_phys_footprint;
-            p.rss = ru.resident_size;
-            p.neural = ru.neural_footprint;
+            p.mem = now.footprint;
+            p.mem_peak = now.footprint_peak;
+            p.rss = now.resident;
+            p.neural = now.neural;
             p.watts = Some((per_sec(now.energy, was.energy) / 1e9) as f32);
             p.energy_j = now.energy as f64 / 1e9;
             p.disk_read = per_sec(now.read, was.read);
@@ -403,7 +464,7 @@ impl ProcReader {
                 p.fast_core_pct = fast.map(|r| (r * 100.0).min(100.0));
             }
             // Most processes are asleep; look at their threads only now and then.
-            let slept = now.cpu == was.cpu && !(self.generation + pid as u64).is_multiple_of(8);
+            let slept = napping || now.cpu == was.cpu && !(self.generation + pid as u64).is_multiple_of(8);
             if t.threads == 0 || !slept {
                 let mut ti: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
                 let n = size_of::<libc::proc_taskinfo>() as i32;

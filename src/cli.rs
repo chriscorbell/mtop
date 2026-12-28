@@ -12,7 +12,8 @@ Usage: mtop [options]
   -i, --interval SECONDS   time between updates, 0.1 to 60 (default 1)
   -t, --theme NAME         color theme, or \"list\" to see them all
   -f, --filter TEXT        start with a process filter, such as \"cpu>10 user:root\"
-  -s, --sort COLUMN        cpu, gpu, memory, power, network, disk, threads, time, pid, name, user
+  -s, --sort COLUMN        cpu, cpu-lazy, gpu, memory, power, network, disk, threads, time, pid,
+                           name, user
       --tree               start in the tree view
       --panels LIST        panels to show, such as cpu,memory,processes
       --no-mouse           leave the mouse to the terminal
@@ -104,9 +105,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
             "-f" | "--filter" => out.filter = Some(value("some text")?),
             "-s" | "--sort" => {
                 let v = value("a column")?;
-                let found =
-                    Sort::ALL.into_iter().find(|s| s.key() == v || s.key().starts_with(&v) && v.len() > 2);
-                out.sort = Some(found.ok_or_else(|| format!("can't sort by \"{v}\""))?);
+                out.sort = Some(Sort::find(&v).ok_or_else(|| format!("can't sort by \"{v}\""))?);
             }
             "--tree" => out.tree = true,
             "--panels" => {

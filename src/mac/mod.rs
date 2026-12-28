@@ -56,6 +56,8 @@ pub struct Mac {
     last: Option<Instant>,
     gpu_at: Option<Instant>,
     gpu_now: Gpu,
+    gpu_procs_at: Option<Instant>,
+    gpu_procs: HashMap<i32, f32>,
     /// How much of the GPU's busy time the renderer and the tiler were in use.
     gpu_units: (f32, f32),
     hid_at: Option<Instant>,
@@ -106,6 +108,8 @@ impl Mac {
             last: None,
             gpu_at: None,
             gpu_now: Gpu::default(),
+            gpu_procs_at: None,
+            gpu_procs: HashMap::new(),
             gpu_units: (0.0, 0.0),
             hid_at: None,
             slow_at: None,
@@ -230,7 +234,10 @@ impl Source for Mac {
             s.gpu.tiler = (busy * self.gpu_units.1).min(100.0);
         }
         w.lap("gpu");
-        let gpu_by_pid = self.gpu.per_process();
+        // As often as the GPU's own usage.
+        if due(&mut self.gpu_procs_at, GPU) {
+            self.gpu_procs = self.gpu.per_process();
+        }
         w.lap("gpu clients");
 
         s.mem = self.mem.sample(dt);
@@ -267,7 +274,7 @@ impl Source for Mac {
 
         let empty = HashMap::new();
         let net_by_pid = self.nstat.as_mut().map_or(&empty, |n| n.rates());
-        let extra = proc::Extra { gpu: &gpu_by_pid, net: Some(net_by_pid) };
+        let extra = proc::Extra { gpu: &self.gpu_procs, net: Some(net_by_pid) };
         (s.procs, s.ane.watts) = self.procs.sample(dt, &extra);
         if let Some(n) = &self.nstat {
             s.conns = n.connections();

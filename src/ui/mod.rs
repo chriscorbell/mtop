@@ -237,6 +237,39 @@ mod tests {
     }
 
     #[test]
+    fn changing_the_order() {
+        use crate::config::Sort;
+        let mut app = app(5);
+        let mut buf = Buffer::new(160, 48);
+        let press = |app: &mut App, c| {
+            app.event(Event::Key(Key::Char(c)));
+            (app.cfg.sort, app.cfg.reverse)
+        };
+        assert_eq!(press(&mut app, 'c'), (Sort::CpuLazy, false));
+        assert_eq!(press(&mut app, 'c'), (Sort::Cpu, false));
+        assert_eq!(press(&mut app, 'r'), (Sort::Cpu, true));
+        assert_eq!(press(&mut app, 'g'), (Sort::Gpu, false));
+        assert_eq!(press(&mut app, 'g'), (Sort::Gpu, true));
+        assert_eq!(press(&mut app, 'h'), (Sort::CpuLazy, false));
+
+        // Click on some text, as it was last drawn.
+        let mut click = |app: &mut App, what: &str| {
+            draw(app, &mut buf);
+            let find =
+                |y: u16| buf.line(y).find(what).map(|at| (buf.line(y)[..at].chars().count() as u16, y));
+            let (x, y) = (0..48).find_map(find).unwrap_or_else(|| panic!("{what} isn't on screen"));
+            app.event(Event::Mouse(Mouse::Press, x, y));
+            (app.cfg.sort, app.cfg.reverse)
+        };
+        assert_eq!(click(&mut app, "→"), (Sort::Gpu, false));
+        assert_eq!(click(&mut app, "←"), (Sort::CpuLazy, false));
+        assert_eq!(click(&mut app, "reverse"), (Sort::CpuLazy, true));
+        assert_eq!(click(&mut app, "CPU%"), (Sort::CpuLazy, false));
+        assert_eq!(click(&mut app, "GPU%"), (Sort::Gpu, false));
+        assert_eq!(click(&mut app, "CPU%"), (Sort::Cpu, false));
+    }
+
+    #[test]
     fn a_machine_that_reports_nothing_draws() {
         let mut app = App::new(Config::default(), Arc::new(Snapshot::empty(Default::default())));
         let mut buf = Buffer::new(140, 45);

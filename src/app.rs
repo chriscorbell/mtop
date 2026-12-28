@@ -333,6 +333,7 @@ impl App {
             Key::Left | Key::Char('h') => Action::SortNext(false),
             Key::Right | Key::Char('l') => Action::SortNext(true),
             Key::Char('r') => Action::Reverse,
+            Key::Char('c') if self.cfg.sort == Sort::Cpu => Action::SortBy(Sort::CpuLazy),
             Key::Char('c') => Action::SortBy(Sort::Cpu),
             Key::Char('g') => Action::SortBy(Sort::Gpu),
             Key::Char('m') => Action::SortBy(Sort::Mem),
@@ -428,11 +429,9 @@ impl App {
             Action::Tree => self.change(|c| c.tree = !c.tree),
             Action::Toggle => self.toggle_branch(),
             Action::SortBy(s) => {
+                // The same one again turns it around.
                 let again = self.cfg.sort == s;
-                self.change(|c| {
-                    c.reverse = again && !c.reverse;
-                    c.sort = s;
-                });
+                self.change(|c| (c.sort, c.reverse) = if again { (c.sort, !c.reverse) } else { (s, false) });
             }
             Action::SortNext(forward) => {
                 let n = Sort::ALL.len();

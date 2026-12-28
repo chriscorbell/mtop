@@ -95,7 +95,8 @@ pub fn cpu(app: &App, buf: &mut Buffer, r: Rect) {
         (format!("user {:.0}%  system {:.0}%", c.user, c.system).into(), t.muted()),
         (format!("  load {:.2} {:.2} {:.2}", c.load[0], c.load[1], c.load[2]).into(), t.muted()),
     ];
-    let inner = frame(buf, r, t, Frame { title: "CPU", color: t.cpu.at(0.0), subtitle: "", right, bottom });
+    let inner =
+        frame(buf, r, t, Frame { title: "CPU", color: t.cpu.at(0.0), subtitle: vec![], right, bottom });
     if inner.is_empty() {
         return;
     }
@@ -220,7 +221,8 @@ pub fn gpu(app: &App, buf: &mut Buffer, r: Rect) {
         right.push((format!("  {}", fmt::ghz(g.mhz)).into(), t.muted()));
     }
     let bottom: Spans = vec![(format!("render {:.0}%  tiler {:.0}%", g.renderer, g.tiler).into(), t.muted())];
-    let inner = frame(buf, r, t, Frame { title: "GPU", color: t.gpu.at(1.0), subtitle: "", right, bottom });
+    let inner =
+        frame(buf, r, t, Frame { title: "GPU", color: t.gpu.at(1.0), subtitle: vec![], right, bottom });
     if inner.is_empty() {
         return;
     }
@@ -294,7 +296,7 @@ pub fn memory(app: &App, buf: &mut Buffer, r: Rect) {
         }
     }
     let inner =
-        frame(buf, r, t, Frame { title: "Memory", color: t.mem.at(0.0), subtitle: "", right, bottom });
+        frame(buf, r, t, Frame { title: "Memory", color: t.mem.at(0.0), subtitle: vec![], right, bottom });
     if inner.is_empty() {
         return;
     }
@@ -337,7 +339,7 @@ pub fn power(app: &App, buf: &mut Buffer, r: Rect) {
     };
     let bottom: Spans = vec![(format!("thermal {}", level.label()).into(), Style::fg(color))];
     let inner =
-        frame(buf, r, t, Frame { title: "Power", color: t.power.at(0.0), subtitle: "", right, bottom });
+        frame(buf, r, t, Frame { title: "Power", color: t.power.at(0.0), subtitle: vec![], right, bottom });
     if inner.is_empty() {
         return;
     }
@@ -434,8 +436,13 @@ pub fn network(app: &mut App, buf: &mut Buffer, r: Rect) {
     let t = app.theme.clone();
     let snap = app.snap.clone();
     let Some(at) = app.net_index() else {
-        let f =
-            Frame { title: "Network", color: t.down.at(0.5), subtitle: "", right: vec![], bottom: vec![] };
+        let f = Frame {
+            title: "Network",
+            color: t.down.at(0.5),
+            subtitle: vec![],
+            right: vec![],
+            bottom: vec![],
+        };
         let inner = frame(buf, r, &t, f);
         buf.text(inner.x, inner.y, inner.w, "No active interfaces", t.muted());
         return;
@@ -460,7 +467,7 @@ pub fn network(app: &mut App, buf: &mut Buffer, r: Rect) {
         bottom.push(("  down".into(), Style::fg(t.warn)));
     }
     let inner =
-        frame(buf, r, &t, Frame { title: "Network", color: t.down.at(0.5), subtitle: "", right, bottom });
+        frame(buf, r, &t, Frame { title: "Network", color: t.down.at(0.5), subtitle: vec![], right, bottom });
     if snap.nets.len() > 1 {
         app.hits.push((Rect::new(r.x + r.w / 2, r.y, r.w - r.w / 2, 1), Action::NextNet(true)));
     }
@@ -567,7 +574,7 @@ pub fn disks(app: &App, buf: &mut Buffer, r: Rect) {
         (fmt::rate(write, false).into(), t.text()),
     ];
     let bottom: Spans = vec![(format!("{ops:.0} IOPS").into(), t.muted())];
-    let inner = frame(buf, r, t, Frame { title: "Disks", color: t.read, subtitle: "", right, bottom });
+    let inner = frame(buf, r, t, Frame { title: "Disks", color: t.read, subtitle: vec![], right, bottom });
     if inner.is_empty() {
         return;
     }
