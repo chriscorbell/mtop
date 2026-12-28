@@ -1,0 +1,8 @@
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ arm64-macos ]
+install-name:    '/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit'
+exports:
+  - targets:         [ arm64-macos ]
+    symbols:         [ _IOServiceMatching, _IOServiceGetMatchingService, _IOServiceGetMatchingServices, _IOIteratorNext, _IOObjectRelease, _IOObjectConformsTo, _IOServiceOpen, _IOServiceClose, _IOConnectCallStructMethod, _IORegistryEntryGetName, _IORegistryEntryGetChildIterator, _IORegistryEntryGetParentEntry, _IORegistryEntryGetRegistryEntryID, _IORegistryEntryCreateCFProperty, _IORegistryEntryCreateCFProperties, _IORegistryEntryFromPath, _IOBSDNameMatching ]
+...

@@ -1,0 +1,30 @@
+[package]
+name = "mtop"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "A fast, modern system monitor for Apple Silicon"
+license = "MIT"
+repository = "https://github.com/chriscorbell/mtop"
+readme = "README.md"
+keywords = ["macos", "apple-silicon", "monitor", "tui", "top"]
+categories = ["command-line-utilities"]
+# "mtop" on crates.io is an unrelated memcached tool.
+publish = false
+
+[dependencies]
+libc = "0.2"
+unicode-width = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "allow"
+
+[lints.clippy]
+too_many_arguments = "allow"
