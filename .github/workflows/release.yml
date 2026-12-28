@@ -1,0 +1,25 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag must match Cargo.toml
+        run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
+      - run: cargo test && cargo build --release
+      - name: Package
+        run: |
+          mkdir dist && cp target/release/mtop README.md LICENSE dist/
+          ./dist/mtop --version && ./dist/mtop --json > /dev/null
+          tar -czf mtop-aarch64-apple-darwin.tar.gz -C dist mtop README.md LICENSE
+          shasum -a 256 mtop-aarch64-apple-darwin.tar.gz > mtop-aarch64-apple-darwin.tar.gz.sha256
+      - run: gh release create "$GITHUB_REF_NAME" --generate-notes mtop-aarch64-apple-darwin.tar.gz mtop-aarch64-apple-darwin.tar.gz.sha256

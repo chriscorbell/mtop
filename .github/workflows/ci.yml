@@ -1,0 +1,51 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal -c clippy,rustfmt -t aarch64-apple-darwin && rustup default stable
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      # Checking doesn't link, so this works without a Mac.
+      - run: cargo clippy --target aarch64-apple-darwin -- -D warnings
+      - run: cargo test
+      - name: Oldest supported Rust
+        run: |
+          rust=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$rust" --profile minimal -t aarch64-apple-darwin
+          cargo "+$rust" check --target aarch64-apple-darwin
+
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test
+      - run: cargo build --release
+      - name: Take real readings
+        run: |
+          sw_vers; sysctl -n machdep.cpu.brand_string
+          ./target/release/mtop --bench -n 5
+          ./target/release/mtop --json -n 3 | tail -1 > reading.json
+          python3 .github/check-reading.py reading.json
+          ./target/release/mtop --svg screen.svg -n 5 --size 150x45
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: |
+            reading.json
+            screen.svg

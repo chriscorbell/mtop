@@ -11,6 +11,8 @@ const MB: u64 = 1 << 20;
 const TB: u64 = 1_000_000_000_000;
 /// Watts one busy core draws, by cluster.
 const CORE_WATTS: [f32; 3] = [4.6, 4.6, 0.7];
+/// Watts per percent of GPU use.
+const GPU_WATTS: f32 = 0.24;
 
 /// How a made-up process behaves.
 struct Role {
@@ -233,7 +235,8 @@ impl Source for Demo {
             p.disk_read_total += (p.disk_read * dt) as u64;
             p.disk_write_total += (p.disk_write * dt) as u64;
             let watts = p.cpu / 100.0 * if p.cpu > 20.0 { 3.4 } else { 0.8 };
-            p.watts = Some(watts);
+            p.gpu_watts = p.gpu * GPU_WATTS;
+            p.watts = Some(watts + p.gpu_watts);
             p.energy_j += watts as f64 * dt;
             p.state = if p.cpu > 15.0 { ProcState::Running } else { ProcState::Sleeping };
             p.spark.rotate_left(1);
@@ -301,7 +304,7 @@ impl Source for Demo {
         };
         s.mem.free = s.mem.total.saturating_sub(s.mem.used + s.mem.cached);
 
-        let gpu_watts = 0.4 + usage * 0.24;
+        let gpu_watts = 0.4 + usage * GPU_WATTS;
         s.power = Power {
             system: Some(9.5 + (watts + gpu_watts) * 1.12),
             cpu: Some(watts),
