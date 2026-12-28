@@ -30,21 +30,25 @@ pub fn draw(app: &mut App, buf: &mut Buffer) {
     for (p, r) in &l.panels {
         // Clicking a panel's title fills the screen with it.
         app.hits.push((Rect::new(r.x, r.y, (r.w / 2).min(24), 1), Action::Zoom(*p)));
-        match p {
-            Panel::Cpu => panels::cpu(app, buf, *r),
-            Panel::Gpu => panels::gpu(app, buf, *r),
-            Panel::Mem => panels::memory(app, buf, *r),
-            Panel::Power => panels::power(app, buf, *r),
-            Panel::Net => panels::network(app, buf, *r),
-            Panel::Disk => panels::disks(app, buf, *r),
-            Panel::Proc => procs::draw(app, buf, *r),
-        }
+        panel(app, buf, *p, *r);
     }
     if !l.footer.is_empty() {
         footer(app, buf, l.footer);
     }
     if app.overlay != Overlay::None {
         overlay::draw(app, buf, area);
+    }
+}
+
+fn panel(app: &mut App, buf: &mut Buffer, p: Panel, r: Rect) {
+    match p {
+        Panel::Cpu => panels::cpu(app, buf, r),
+        Panel::Gpu => panels::gpu(app, buf, r),
+        Panel::Mem => panels::memory(app, buf, r),
+        Panel::Power => panels::power(app, buf, r),
+        Panel::Net => panels::network(app, buf, r),
+        Panel::Disk => panels::disks(app, buf, r),
+        Panel::Proc => procs::draw(app, buf, r),
     }
 }
 
@@ -158,7 +162,7 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use crate::demo::Demo;
-    use crate::model::Snapshot;
+    use crate::model::{Net, Snapshot};
     use crate::source::Source;
     use crate::term::input::{Event, Key, Mouse};
     use std::sync::Arc;
@@ -181,6 +185,55 @@ mod tests {
                 draw(&mut app, &mut buf);
             }
         }
+    }
+
+    /// Nothing may spill out of a panel's box, whatever its shape.
+    #[test]
+    fn panels_stay_in_their_boxes() {
+        let mut app = app(60);
+        let mut snap = (*app.snap).clone();
+        for (name, label, addr) in [
+            ("utun4", "VPN", Some("100.101.102.103")),
+            ("en7", "Thunderbolt Ethernet Slot 1", Some("192.168.100.157")),
+            ("awdl0", "AirDrop", None),
+            ("bridge100", "Virtual Machines", Some("fe80::1234:5678:9abc:def0%bridge100")),
+        ] {
+            let addr = addr.map(String::from);
+            let net = Net { name: name.into(), label: label.into(), addr, up: true, ..snap.nets[0].clone() };
+            snap.nets.push(net);
+        }
+        (snap.nets[0].rx, snap.nets[0].rx_total) = (1.2e9, 123_456_789_012_345);
+        snap.volumes[0].name = "A disk with quite a long name".into();
+        app.update(Arc::new(snap));
+
+        let mut buf = Buffer::new(1, 1);
+        let mut bad = Vec::new();
+        for selected in [false, true] {
+            if selected {
+                app.event(Event::Key(Key::Down));
+                app.event(Event::Key(Key::Enter));
+            }
+            for (p, w) in Panel::ALL.into_iter().flat_map(|p| (20..130).map(move |w| (p, w))) {
+                for h in [3, 4, 5, 7, 9, 12, 16, 21, 24, 30, 40] {
+                    let r = Rect::new(40, 2, w, h);
+                    buf.resize(w + 80, h + 4);
+                    buf.fill(buf.area(), '\u{2592}', Style::default());
+                    panel(&mut app, &mut buf, p, r);
+                    let spilled = (0..h + 4).find(|y| {
+                        buf.row(*y).iter().enumerate().any(|(x, c)| {
+                            let (x, y) = (x as u16, *y);
+                            let inside = (r.x..r.right()).contains(&x) && (r.y..r.bottom()).contains(&y);
+                            let edge = (x == r.x || x == r.right() - 1) && y > r.y && y < r.bottom() - 1;
+                            (!inside && c.ch != '\u{2592}') || (edge && c.ch != '│')
+                        })
+                    });
+                    if let Some(y) = spilled {
+                        bad.push(format!("{p:?} {w}x{h}: {}", buf.line(y)));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} spills, such as\n{}", bad.len(), bad[..bad.len().min(400)].join("\n"));
     }
 
     #[test]

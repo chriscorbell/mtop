@@ -56,6 +56,8 @@ pub struct Mac {
     last: Option<Instant>,
     gpu_at: Option<Instant>,
     gpu_now: Gpu,
+    /// How much of the GPU's busy time the renderer and the tiler were in use.
+    gpu_units: (f32, f32),
     hid_at: Option<Instant>,
     slow_at: Option<Instant>,
     thermal: Thermal,
@@ -104,6 +106,7 @@ impl Mac {
             last: None,
             gpu_at: None,
             gpu_now: Gpu::default(),
+            gpu_units: (0.0, 0.0),
             hid_at: None,
             slow_at: None,
             thermal: Thermal::default(),
@@ -206,6 +209,10 @@ impl Source for Mac {
         // residency from above, only the memory and unit figures need them.
         if reading.gpu.is_none() || due(&mut self.gpu_at, GPU_STATS) {
             self.gpu_now = self.gpu.sample();
+            let g = &self.gpu_now;
+            if g.usage > 0.0 {
+                self.gpu_units = (g.renderer / g.usage, g.tiler / g.usage);
+            }
         }
         let clock = s.gpu.mhz;
         s.gpu = Gpu {
@@ -218,6 +225,9 @@ impl Source for Mac {
             // snapshot of whatever the driver last computed.
             s.gpu.available = true;
             s.gpu.usage = busy;
+            // The same goes for the units, so only take their share from there.
+            s.gpu.renderer = (busy * self.gpu_units.0).min(100.0);
+            s.gpu.tiler = (busy * self.gpu_units.1).min(100.0);
         }
         w.lap("gpu");
         let gpu_by_pid = self.gpu.per_process();

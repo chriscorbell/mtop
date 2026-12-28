@@ -23,8 +23,15 @@ fn pair(buf: &mut Buffer, r: Rect, row: u16, label: &str, value: &str, t: &Theme
         return;
     }
     let y = r.y + row;
-    let x = buf.text_right(r.right(), y, value, t.text());
+    let x = r.right() - (width(value) as u16).min(r.w);
+    buf.text_ellipsis(x, y, r.right() - x, value, t.text());
     buf.text_ellipsis(r.x, y, x.saturating_sub(r.x + 1), label, t.muted());
+}
+
+/// The first of several ways to say something that fits next to a label.
+fn fitting(w: u16, label: &str, mut ways: Vec<String>) -> String {
+    let at = ways.iter().position(|s| width(label) + 1 + width(s) <= w as usize);
+    ways.swap_remove(at.unwrap_or(ways.len() - 1))
 }
 
 /// A label, a bar and a value on one row.
@@ -342,14 +349,14 @@ pub fn power(app: &App, buf: &mut Buffer, r: Rect) {
     let colors = [t.cpu.at(0.0), t.gpu.at(1.0), t.gpu.at(0.0), t.mem.at(0.0), t.faint];
     let rails: Vec<_> = named.into_iter().zip(colors).filter_map(|((n, w), c)| Some((n, w?, c))).collect();
 
-    let mut facts: Vec<(&str, String)> = Vec::new();
+    let mut facts: Vec<(&str, Vec<String>)> = Vec::new();
     if let Some(b) = &s.battery {
         facts.push(("Battery", battery_text(b)));
     }
     if !s.thermal.fans.is_empty() {
         let rpm: Vec<String> = s.thermal.fans.iter().map(|f| format!("{:.0}", f.rpm)).collect();
         let off = s.thermal.fans.iter().all(|f| f.rpm < 1.0);
-        facts.push(("Fans", if off { "off".into() } else { format!("{} rpm", rpm.join("  ")) }));
+        facts.push(("Fans", vec![if off { "off".into() } else { format!("{} rpm", rpm.join("  ")) }]));
     }
     let deg = |c: Option<f32>| c.map(|c| fmt::temp(c, app.cfg.fahrenheit));
     let hot: Vec<String> = [("CPU", s.thermal.cpu_max), ("GPU", s.thermal.gpu_max), ("SSD", s.thermal.ssd)]
@@ -357,16 +364,21 @@ pub fn power(app: &App, buf: &mut Buffer, r: Rect) {
         .filter_map(|(n, c)| Some(format!("{n} {}", deg(c)?)))
         .collect();
     if !hot.is_empty() {
-        facts.push(("Hottest", hot.join("  ")));
+        let mut ways = vec![hot.join("  ")];
+        ways.extend((1..=hot.len()).rev().map(|n| hot[..n].join(" ").replace("°C", "°").replace("°F", "°")));
+        facts.push(("Hottest", ways));
     }
     if let Some(b) = &s.battery {
-        facts.push(("Battery health", format!("{:.0}%  {} cycles", b.health, b.cycles)));
+        let health = format!("{:.0}%", b.health);
+        facts.push(("Battery health", vec![format!("{health}  {} cycles", b.cycles), health]));
     }
     if let Some(w) = p.adapter.filter(|w| *w > 0.5) {
         let of =
             s.battery.as_ref().and_then(|b| b.adapter_watts).map_or(String::new(), |a| format!(" of {a}"));
-        facts.push(("From charger", format!("{}{of} W", fmt::watts(w))));
+        facts
+            .push(("From charger", vec![format!("{}{of} W", fmt::watts(w)), format!("{} W", fmt::watts(w))]));
     }
+    let facts: Vec<_> = facts.into_iter().map(|(n, ways)| (n, fitting(inner.w, n, ways))).collect();
 
     if rails.is_empty() {
         // A virtual machine, most likely.
@@ -402,18 +414,19 @@ pub fn power(app: &App, buf: &mut Buffer, r: Rect) {
     }
 }
 
-fn battery_text(b: &Battery) -> String {
-    let left = |m: Option<u32>, what: &str| {
-        m.map_or(String::new(), |m| format!("  {} {what}", fmt::duration(m as u64 * 60)))
+/// Longest first.
+fn battery_text(b: &Battery) -> Vec<String> {
+    let left = |m: Option<u32>, what| m.map(|m| format!("{} {what}", fmt::duration(m as u64 * 60)));
+    let (sign, left) = match b.state {
+        BatteryState::Charging => ('+', left(b.minutes_left, "to full")),
+        BatteryState::Discharging => ('-', left(b.minutes_left, "left")),
+        BatteryState::Idle => return vec![format!("{:.0}% not charging", b.percent)],
     };
-    match b.state {
-        BatteryState::Charging => {
-            format!("{:.0}% +{} W{}", b.percent, fmt::watts(b.watts), left(b.minutes_left, "to full"))
-        }
-        BatteryState::Discharging => {
-            format!("{:.0}% -{} W{}", b.percent, fmt::watts(b.watts.abs()), left(b.minutes_left, "left"))
-        }
-        BatteryState::Idle => format!("{:.0}% not charging", b.percent),
+    let percent = format!("{:.0}%", b.percent);
+    let flow = format!("{percent} {sign}{} W", fmt::watts(b.watts.abs()));
+    match left {
+        Some(l) => vec![format!("{flow}  {l}"), format!("{flow} {l}"), format!("{percent} {l}"), percent],
+        None => vec![flow, percent],
     }
 }
 
@@ -459,15 +472,28 @@ pub fn network(app: &mut App, buf: &mut Buffer, r: Rect) {
     // Other interfaces, when there's a whole screen to fill.
     let others = if inner.h >= 20 { (snap.nets.len() as u16 + 1).min(inner.h / 3) } else { 0 };
     let (inner, list) = inner.split_top(inner.h - others);
-    for (i, n) in snap.nets.iter().enumerate().take(others.saturating_sub(1) as usize) {
-        let row = Rect::new(list.x, list.y + 1 + i as u16, list.w, 1);
+    let shown = others.saturating_sub(1) as usize;
+    let name_w = snap.nets.iter().take(shown).map(|n| width(&n.name) as u16).max().unwrap_or(0).min(10);
+    for (i, n) in snap.nets.iter().enumerate().take(shown) {
+        let (y, end) = (list.y + 1 + i as u16, list.right());
         let style = if i == at { Style::fg(t.accent) } else { t.text() };
-        buf.text(row.x, row.y, 8, &n.name, style);
-        buf.text_ellipsis(row.x + 9, row.y, 18, &n.label, t.muted());
-        buf.text_ellipsis(row.x + 28, row.y, 26, n.addr.as_deref().unwrap_or(""), t.muted());
-        let total = format!("↓ {}  ↑ {}", fmt::rate(n.rx, bits), fmt::rate(n.tx, bits));
-        if row.w >= 90 {
-            buf.text_right(row.right(), row.y, &total, t.text());
+        buf.text_ellipsis(list.x, y, name_w, &n.name, style);
+        let x = list.x + name_w + 1;
+        let addr = n.addr.as_deref().unwrap_or("");
+        if list.w >= 90 {
+            buf.text_ellipsis(x, y, 18, &n.label, t.muted());
+            buf.text_ellipsis(x + 19, y, 26, addr, t.muted());
+            let rates = format!("↓ {}  ↑ {}", fmt::rate(n.rx, bits), fmt::rate(n.tx, bits));
+            buf.text_right(end, y, &rates, t.text());
+        } else {
+            // The address tells interfaces apart best, and the label gets
+            // whatever is left.
+            let from = end - (width(addr) as u16).min(end.saturating_sub(x));
+            buf.text_ellipsis(from, y, end - from, addr, t.muted());
+            let room = (from + addr.is_empty() as u16).saturating_sub(x + 1);
+            if room >= 4 {
+                buf.text_ellipsis(x, y, room, &n.label, t.muted());
+            }
         }
     }
 
@@ -496,7 +522,7 @@ pub fn network(app: &mut App, buf: &mut Buffer, r: Rect) {
         let scale = nice_ceil(data.max(area.w as usize * 2).max(10_000.0));
         graph(buf, area, &t, Graph { data, max: scale, ramp, blocks: app.cfg.blocks, down });
         let x = buf.text(r.x, y, 2, arrow, Style::fg(ramp.at(1.0)));
-        let x = buf.text(x + 1, y, r.w, &fmt::rate(now, bits), t.text().bold());
+        let x = buf.text(x + 1, y, r.right().saturating_sub(x + 1), &fmt::rate(now, bits), t.text().bold());
         if r.h > 1 {
             let more = [
                 format!("total {}  peak {}", fmt::storage(total), fmt::rate(peak, bits)),
@@ -556,8 +582,10 @@ pub fn disks(app: &App, buf: &mut Buffer, r: Rect) {
         }
         let used = v.used_pct();
         let color = t.cpu.pct((used - 40.0) / 60.0 * 100.0);
-        let size = format!("{} free of {}", fmt::storage(v.free), fmt::storage(v.total));
+        let short = format!("{} free", fmt::storage(v.free));
         if tall {
+            let long = format!("{short} of {}", fmt::storage(v.total));
+            let size = if width(&long) + 9 <= inner.w as usize { long } else { short };
             let x = buf.text_right(inner.right(), y, &size, t.muted());
             let room = x.saturating_sub(inner.x + 1);
             let end = buf.text_ellipsis(inner.x, y, room, name, t.text());
@@ -569,7 +597,6 @@ pub fn disks(app: &App, buf: &mut Buffer, r: Rect) {
         } else {
             let name_w = (inner.w / 3).clamp(6, 18);
             buf.text_ellipsis(inner.x, y, name_w, name, t.text());
-            let short = format!("{} free", fmt::storage(v.free));
             let x = buf.text_right(inner.right(), y, &short, t.muted());
             let from = inner.x + name_w + 1;
             meter(buf, from, y, x.saturating_sub(from + 1), used / 100.0, color, t);

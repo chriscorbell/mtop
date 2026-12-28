@@ -218,7 +218,8 @@ fn draw_row(
                 buf.text_right(right, y, &v, quiet);
             }
             Sort::Time => {
-                buf.text_right(right, y, &fmt::cpu_time(l.time), quiet);
+                let v = if l.time == 0.0 { "·".into() } else { fmt::cpu_time(l.time) };
+                buf.text_right(right, y, &v, quiet);
             }
             Sort::Cpu => {
                 let style = heat(l.cpu, t.cpu.pct(l.cpu), quiet);
@@ -373,7 +374,7 @@ fn details(app: &App, buf: &mut Buffer, r: Rect) {
         some(!p.limited, "Memory peak", fmt::mem(p.mem_peak)),
         some(true, "GPU", format!("{}%", fmt::percent(p.gpu))),
         some(!p.limited, "Threads", p.threads.to_string()),
-        some(true, "CPU time", fmt::cpu_time(p.cpu_time)),
+        some(p.cpu_time > 0.0, "CPU time", fmt::cpu_time(p.cpu_time)),
         some(p.info.start > 0, "Running for", fmt::duration(since)),
         some(p.gpu_watts >= 0.005, "GPU power", format!("{} W", fmt::watts(p.gpu_watts))),
         some(p.ane_watts >= 0.005, "Neural power", format!("{} W", fmt::watts(p.ane_watts))),
