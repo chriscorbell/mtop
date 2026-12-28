@@ -124,7 +124,9 @@ A process's GPU watts are its share of the GPU's time, applied to the GPU's powe
 
 ## Tested on
 
-An M5 Pro with macOS 27.2.1 by hand, and GitHub's virtual M1 Macs automatically. Virtual machines have no power, clock or temperature sensors, so those readings are unproven on the M1 to M4. If something looks wrong on yours, please [open an issue](https://github.com/chriscorbell/mtop/issues) with the output of `mtop --json`. That output includes your computer's name, process list and connections, so take out what you don't want to share.
+An M5 Pro with macOS 27.2.1 by hand, and GitHub's virtual M1 Macs with macOS 15 and 26 automatically. Virtual machines have no power, clock or temperature sensors, so those readings are unproven on the M1 to M4. The binary is built to run on macOS 12 and newer, but nothing older than 15 has been tried.
+
+If something looks wrong on yours, please [open an issue](https://github.com/chriscorbell/mtop/issues) with the output of `mtop --json`. That output includes your computer's name, process list and connections, so take out what you don't want to share.
 
 ## Development
 
