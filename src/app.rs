@@ -350,8 +350,9 @@ impl App {
             Key::Home => Action::Edge(false),
             Key::End | Key::Char('G') => Action::Edge(true),
             Key::Char('z') => Action::ZoomCycle,
-            Key::Char('+' | '=') => Action::Interval(false),
-            Key::Char('-') => Action::Interval(true),
+            // The time between updates, the same way around as in btop.
+            Key::Char('-') => Action::Interval(false),
+            Key::Char('=' | '+') => Action::Interval(true),
             Key::Char('i') => Action::NextNet(true),
             Key::Char('I') => Action::NextNet(false),
             Key::Char('p') => Action::Pause,

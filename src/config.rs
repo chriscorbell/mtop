@@ -135,7 +135,12 @@ impl Default for Config {
     }
 }
 
-pub const INTERVALS: [u64; 8] = [250, 500, 1000, 1500, 2000, 3000, 5000, 10000];
+/// What the keys and the options menu step through, in milliseconds. The file
+/// and the command line can go up to `MAX_INTERVAL`.
+const INTERVAL_STEP: u64 = 100;
+const LONGEST_STEP: u64 = 2000;
+pub const MIN_INTERVAL: u64 = 100;
+pub const MAX_INTERVAL: u64 = 60_000;
 
 /// How a setting is read, written and stepped through in the options menu.
 pub struct Setting {
@@ -168,7 +173,7 @@ pub static SETTINGS: &[Setting] = &[
         "Use the terminal's own background",
         Kind::Bool(|c| &mut c.transparent),
     ),
-    setting("interval_ms", "Update every", "Also on + and -", Kind::Interval),
+    setting("interval_ms", "Update every", "Also on - and =", Kind::Interval),
     setting(
         "graph",
         "Graph style",
@@ -233,7 +238,7 @@ impl Setting {
         match self.kind {
             Kind::Theme => c.theme = v.into(),
             Kind::Interval => match v.parse::<u64>() {
-                Ok(ms) => c.interval_ms = ms.clamp(100, 60_000),
+                Ok(ms) => c.interval_ms = ms.clamp(MIN_INTERVAL, MAX_INTERVAL),
                 Err(_) => return bad(),
             },
             Kind::Bool(f) => match v {
@@ -280,11 +285,14 @@ impl Setting {
     }
 }
 
-/// The neighboring entry in `INTERVALS`, stopping at either end.
+/// The next multiple of 100 ms, stopping at either end like btop does. Longer
+/// intervals can only come from the file, so those aren't cut short by `=`.
 pub fn step_interval(ms: u64, longer: bool) -> u64 {
-    let next =
-        if longer { INTERVALS.iter().find(|i| **i > ms) } else { INTERVALS.iter().rev().find(|i| **i < ms) };
-    next.copied().unwrap_or(ms)
+    if longer {
+        ((ms / INTERVAL_STEP + 1) * INTERVAL_STEP).min(LONGEST_STEP.max(ms))
+    } else {
+        (ms.saturating_sub(1) / INTERVAL_STEP * INTERVAL_STEP).clamp(MIN_INTERVAL, LONGEST_STEP)
+    }
 }
 
 impl Config {
@@ -451,9 +459,17 @@ mod tests {
 
     #[test]
     fn stepping() {
-        assert_eq!(step_interval(1000, true), 1500);
-        assert_eq!(step_interval(700, false), 500);
-        assert_eq!(step_interval(250, false), 250);
+        for (ms, shorter, longer) in [
+            (100, 100, 200),
+            (250, 200, 300),
+            (1000, 900, 1100),
+            (1900, 1800, 2000),
+            (2000, 1900, 2000),
+            // Set by hand.
+            (5000, 2000, 5000),
+        ] {
+            assert_eq!((step_interval(ms, false), step_interval(ms, true)), (shorter, longer), "{ms}");
+        }
         let mut c = Config::default();
         let themes = theme::names(None);
         let s = SETTINGS.iter().find(|s| s.key == "theme").unwrap();

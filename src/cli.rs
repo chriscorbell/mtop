@@ -1,6 +1,6 @@
 //! Command line arguments.
 
-use crate::config::{INTERVALS, Panel, Sort, theme_dir};
+use crate::config::{MAX_INTERVAL, MIN_INTERVAL, Panel, Sort, theme_dir};
 use crate::theme;
 use std::path::PathBuf;
 
@@ -162,7 +162,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
 impl Args {
     /// The interval to run at: from the command line, or else the settings.
     pub fn interval(&self, configured: u64) -> u64 {
-        self.interval_ms.unwrap_or(configured).clamp(100, INTERVALS[INTERVALS.len() - 1].max(60_000))
+        self.interval_ms.unwrap_or(configured).clamp(MIN_INTERVAL, MAX_INTERVAL)
     }
 }
 

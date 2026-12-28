@@ -74,7 +74,7 @@ const HELP: [(&str, Keys); 3] = [
             ("z", "zoom the process list"),
             ("tab", "zoom the next panel"),
             ("i I", "next, previous interface"),
-            ("+ -", "update faster, slower"),
+            ("- =", "update faster, slower"),
             ("p", "pause"),
             ("T", "next theme"),
             ("S", "save the screen as an SVG"),

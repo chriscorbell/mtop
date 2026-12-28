@@ -68,7 +68,8 @@ Press `?` for the full list. The mouse works too: click a column to sort by it, 
 | `n` | change the nice value |
 | `1` – `7` | show or hide a panel |
 | `z` `tab` | zoom the process list, or the next panel |
-| `+` `-` `p` | update faster, slower, or pause |
+| `-` `=` | update 100 ms faster or slower, from 100 ms to 2 s, as in btop |
+| `p` | pause |
 | `T` | next theme |
 | `S` | save the screen as an SVG |
 | `o` | options |

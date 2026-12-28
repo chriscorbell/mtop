@@ -213,14 +213,17 @@ fn sampler(
         waker.wake();
     };
     publish(source.sample());
-    let mut next = Instant::now() + WARM_UP.min(every);
+    let mut last = Instant::now();
+    let mut next = last + WARM_UP.min(every);
     let mut paused = false;
     loop {
         let wait =
             if paused { Duration::from_secs(3600) } else { next.saturating_duration_since(Instant::now()) };
         match rx.recv_timeout(wait) {
             Ok(Control::Interval(d)) => {
-                next = Instant::now() + d.min(every);
+                // Counted from the last reading, so that holding the key down
+                // doesn't keep putting off the next one.
+                next = last + d;
                 every = d;
                 continue;
             }
@@ -234,6 +237,7 @@ fn sampler(
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
+        last = Instant::now();
         publish(source.sample());
         let now = Instant::now();
         next += every;
