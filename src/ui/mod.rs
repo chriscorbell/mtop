@@ -245,12 +245,13 @@ mod tests {
             app.event(Event::Key(Key::Char(c)));
             (app.cfg.sort, app.cfg.reverse)
         };
-        assert_eq!(press(&mut app, 'c'), (Sort::CpuLazy, false));
+        assert_eq!((app.cfg.sort, app.cfg.reverse), (Sort::CpuLazy, false));
         assert_eq!(press(&mut app, 'c'), (Sort::Cpu, false));
         assert_eq!(press(&mut app, 'r'), (Sort::Cpu, true));
+        assert_eq!(press(&mut app, 'c'), (Sort::CpuLazy, false));
         assert_eq!(press(&mut app, 'g'), (Sort::Gpu, false));
         assert_eq!(press(&mut app, 'g'), (Sort::Gpu, true));
-        assert_eq!(press(&mut app, 'h'), (Sort::CpuLazy, false));
+        assert_eq!(press(&mut app, 'c'), (Sort::CpuLazy, false));
 
         // Click on some text, as it was last drawn.
         let mut click = |app: &mut App, what: &str| {

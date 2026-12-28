@@ -57,7 +57,7 @@ const HELP: [(&str, Keys); 3] = [
             ("enter", "details"),
             ("/ f", "filter"),
             ("← → h l", "sort by another column"),
-            ("c", "by CPU, again for lazy"),
+            ("c", "by CPU, lazy or direct"),
             ("g m w", "by GPU memory watts"),
             ("r", "reverse the order"),
             ("t", "tree view, space folds"),

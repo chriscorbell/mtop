@@ -95,7 +95,8 @@ fn busy_first(rows: &mut [Row], procs: &[Proc]) {
 }
 
 pub fn build(s: &Snapshot, cfg: &Config, filter: &Filter, collapsed: &HashSet<i32>) -> Vec<Row> {
-    let wanted = |p: &Proc| (!cfg.only_mine || p.info.uid == s.host.uid) && filter.matches(p);
+    let cores = cfg.cores(&s.host);
+    let wanted = |p: &Proc| (!cfg.only_mine || p.info.uid == s.host.uid) && filter.matches(p, cores);
     let descending = cfg.sort.descends() != cfg.reverse;
     if cfg.tree {
         return tree(s, cfg.sort, descending, &wanted, collapsed);
@@ -270,7 +271,7 @@ mod tests {
     #[test]
     fn flat_sorting() {
         let (s, none) = (snapshot(LIST), HashSet::new());
-        let mut c = Config::default();
+        let mut c = Config { sort: Sort::Cpu, ..Config::default() };
         assert_eq!(pids(&build(&s, &c, &Filter::default(), &none))[..3], [12, 20, 0]);
         c.reverse = true;
         assert_eq!(*pids(&build(&s, &c, &Filter::default(), &none)).last().unwrap(), 12);
@@ -305,7 +306,7 @@ mod tests {
 
     #[test]
     fn tree_order_and_guides() {
-        let c = Config { tree: true, ..Config::default() };
+        let c = Config { tree: true, sort: Sort::Cpu, ..Config::default() };
         let rows = build(&snapshot(LIST), &c, &Filter::default(), &HashSet::new());
         // The shell's branch burns the most, so it comes first.
         assert_eq!(pids(&rows), [10, 11, 12, 13, 20, 0, 1]);
@@ -316,7 +317,7 @@ mod tests {
 
     #[test]
     fn collapsing_adds_up_the_branch() {
-        let c = Config { tree: true, ..Config::default() };
+        let c = Config { tree: true, sort: Sort::Cpu, ..Config::default() };
         let rows = build(&snapshot(LIST), &c, &Filter::default(), &HashSet::from([10]));
         assert_eq!(pids(&rows), [10, 20, 0, 1]);
         assert_eq!(rows[0].load.cpu, 93.0);
@@ -325,7 +326,7 @@ mod tests {
 
     #[test]
     fn filtering_a_tree_keeps_ancestors() {
-        let c = Config { tree: true, ..Config::default() };
+        let c = Config { tree: true, sort: Sort::Cpu, ..Config::default() };
         let rows = build(&snapshot(LIST), &c, &Filter::parse("clang"), &HashSet::new());
         assert_eq!(pids(&rows), [10, 11, 12]);
         assert_eq!(rows.iter().map(|r| r.context).collect::<Vec<_>>(), [true, true, false]);
@@ -334,7 +335,7 @@ mod tests {
     #[test]
     fn parent_cycles_dont_hang() {
         let s = snapshot(&[(5, 6, "a", 0.0), (6, 5, "b", 0.0), (7, 7, "c", 0.0)]);
-        let c = Config { tree: true, ..Config::default() };
+        let c = Config { tree: true, sort: Sort::Cpu, ..Config::default() };
         assert_eq!(pids(&build(&s, &c, &Filter::default(), &HashSet::new())), [7]);
     }
 }

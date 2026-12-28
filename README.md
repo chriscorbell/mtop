@@ -51,7 +51,7 @@ Measured against btop 1.4.8, built from source with GPU support:
 
 <sub>M5 Pro, macOS 27.2.1, about 985 processes, every panel open in both, a 160×48 terminal. Each run measured 20 seconds after a 5-second warm-up (7 after 3 at 100 ms), and the CPU figure includes helper processes. The ranges cover repeated runs.</sub>
 
-btop's own list shows much smaller numbers, because it divides a process's CPU by the number of cores unless you turn on `proc_per_core`. mtop counts 100% as one core, like Activity Monitor and `top`. To match btop, press `o` and set **Process CPU %** to `machine`.
+Both programs list themselves with much smaller numbers, because their process lists show a share of the whole machine. For 100% to mean one core instead, as in Activity Monitor and `top`, press `o` and set **Process CPU %** to `core`.
 
 `mtop --bench` prints what each kind of reading costs on your Mac.
 
@@ -65,7 +65,7 @@ Press `?` for the full list. The mouse works too: click a column to sort by it, 
 | `enter` | details: graphs, energy, open connections, instructions per cycle |
 | `/` | filter |
 | `←` `→` | sort by another column. `r` reverses it |
-| `c` | sort by CPU: `cpu direct` is use right now, and `c` again gives `cpu lazy` |
+| `c` | sort by CPU. Again switches between `cpu lazy` and `cpu direct` |
 | `g` `m` `w` | sort by GPU, memory or watts |
 | `t` | tree view. `space` folds a branch |
 | `x` `X` | send TERM or KILL, after asking. The list has the other signals too |
@@ -78,7 +78,7 @@ Press `?` for the full list. The mouse works too: click a column to sort by it, 
 | `S` | save the screen as an SVG |
 | `o` | options |
 
-`cpu lazy` works as in btop. It sorts by average use since each process started, so the list holds still, and moves up anything that's hogging the CPU now. The arrows in the top right corner of the process list step through every order.
+`cpu lazy` is the default and works as in btop. It sorts by average use since each process started, so the list holds still, and moves up anything that's hogging the CPU now. `cpu direct` sorts by use right now. The arrows in the top right corner of the process list step through every order.
 
 ### Filters
 
@@ -86,7 +86,7 @@ Words match the name, arguments, user or PID. Every term has to match, and `!` t
 
 ```
 chrome !helper        processes with "chrome" but not "helper"
-user:root cpu>5       root's processes using over 5% CPU
+user:root cpu>5       root's processes showing over 5% CPU
 mem>1g                over 1 GB of memory
 gpu>0 power>0.5       using the GPU and over half a watt
 ```
@@ -109,7 +109,7 @@ Everything in the options menu (`o`) is saved in `~/.config/mtop/config.toml`.
 
 ## Scripts
 
-`--json` prints one object per reading, with everything the screen shows:
+`--json` prints one object per reading, with everything the screen shows. A process's `cpu` is always in percent of one core there.
 
 ```sh
 mtop --json | jq '.power.system'

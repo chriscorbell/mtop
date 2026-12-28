@@ -226,7 +226,7 @@ fn draw_row(
         _ => t.text(),
     };
     let quiet = if selected { t.muted() } else { t.quiet() };
-    let cores = if app.cfg.cpu_of_machine { app.snap.host.core_count().max(1) as f32 } else { 1.0 };
+    let cores = app.cfg.cores(&app.snap.host);
     for (c, x, w) in &plan.cols {
         let right = x + w;
         match c.sort {
@@ -247,9 +247,11 @@ fn draw_row(
                 buf.text_right(right, y, &v, quiet);
             }
             Sort::Cpu | Sort::CpuLazy => {
-                let style = heat(l.cpu, t.cpu.pct(l.cpu), quiet);
-                let x = buf.text_right(right, y, &fmt::percent(l.cpu / cores), style);
-                if p.estimated && !row.collapsed && l.cpu >= 0.1 {
+                let shown = l.cpu / cores;
+                // The color is about how busy a core is, in either unit.
+                let style = if shown < 0.05 { quiet } else { heat(l.cpu, t.cpu.pct(l.cpu), quiet) };
+                let x = buf.text_right(right, y, &fmt::percent(shown), style);
+                if p.estimated && !row.collapsed && shown >= 0.05 {
                     buf.text_right(x, y, "~", quiet);
                 }
             }
@@ -393,7 +395,7 @@ fn details(app: &App, buf: &mut Buffer, r: Rect) {
     let some = |cond: bool, name: &'static str, v: String| cond.then_some((name, v));
     let since = s.wall.saturating_sub(p.info.start / 1_000_000);
     let facts: Vec<(&str, String)> = [
-        some(true, "CPU", format!("{}%", fmt::percent(p.cpu))),
+        some(true, "CPU", format!("{}%", fmt::percent(p.cpu / app.cfg.cores(&s.host)))),
         some(true, "Memory", fmt::mem(p.mem)),
         some(p.watts.is_some(), "Power", format!("{} W", fmt::watts(p.watts.unwrap_or(0.0)))),
         some(!p.limited, "Memory peak", fmt::mem(p.mem_peak)),
@@ -459,10 +461,12 @@ fn details(app: &App, buf: &mut Buffer, r: Rect) {
         graph(buf, area, t, Graph { data, max: scale, ramp, blocks: app.cfg.blocks, down: false });
     };
     let n = right.w as usize * 2;
-    let cpu_scale = nice_ceil(h.cpu.max(n).max(10.0));
+    // Rounded in the unit it's shown in.
+    let cores = app.cfg.cores(&app.snap.host);
+    let cpu_top = nice_ceil((h.cpu.max(n).max(10.0) / cores).max(1.0));
     let split = right.h >= 6;
     let (a, b) = right.split_top(if split { right.h / 2 } else { right.h });
-    graph_at(buf, a, "CPU", &h.cpu, cpu_scale, &t.cpu, format!("0 to {cpu_scale:.0}%"));
+    graph_at(buf, a, "CPU", &h.cpu, cpu_top * cores, &t.cpu, format!("0 to {cpu_top:.0}%"));
     if split {
         if h.gpu.max(n) > 0.5 {
             let scale = nice_ceil(h.gpu.max(n).max(10.0));

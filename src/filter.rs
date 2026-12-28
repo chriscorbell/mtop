@@ -56,8 +56,9 @@ impl Filter {
         self.terms.is_empty()
     }
 
-    pub fn matches(&self, p: &Proc) -> bool {
-        self.terms.iter().all(|t| t.test.matches(p) != t.negate)
+    /// `cores` make up 100% of CPU, so that numbers mean what the list shows.
+    pub fn matches(&self, p: &Proc, cores: f32) -> bool {
+        self.terms.iter().all(|t| t.test.matches(p, cores) != t.negate)
     }
 }
 
@@ -90,7 +91,7 @@ impl Test {
         }
     }
 
-    fn matches(&self, p: &Proc) -> bool {
+    fn matches(&self, p: &Proc, cores: f32) -> bool {
         match self {
             Test::Any(s) => {
                 contains(&p.info.name, s)
@@ -103,7 +104,7 @@ impl Test {
             Test::Pid(n) => p.pid == *n,
             Test::Number { field, greater, value } => {
                 let v = match field {
-                    Field::Cpu => p.cpu as f64,
+                    Field::Cpu => (p.cpu / cores) as f64,
                     Field::Gpu => p.gpu as f64,
                     Field::Mem => p.mem as f64,
                     Field::Power => p.watts.unwrap_or(0.0) as f64,
@@ -184,7 +185,7 @@ mod tests {
             "gpu<1",
             "cpu>",
         ] {
-            assert!(Filter::parse(yes).matches(&p), "{yes}");
+            assert!(Filter::parse(yes).matches(&p, 1.0), "{yes}");
         }
         for no in [
             "chrome",
@@ -197,9 +198,11 @@ mod tests {
             "user:root",
             "name:daemon",
         ] {
-            assert!(!Filter::parse(no).matches(&p), "{no}");
+            assert!(!Filter::parse(no).matches(&p, 1.0), "{no}");
         }
         assert!(Filter::parse("  ! ").is_empty());
+        let most = Filter::parse(&format!("cpu>{}", p.cpu * 0.9));
+        assert!(most.matches(&p, 1.0) && !most.matches(&p, 10.0));
     }
 
     #[test]

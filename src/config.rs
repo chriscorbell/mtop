@@ -1,6 +1,7 @@
 //! Settings: a flat `key = value` file (a subset of TOML) and the table that
 //! drives both that file and the options menu.
 
+use crate::model::Host;
 use crate::theme;
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -142,12 +143,13 @@ impl Default for Config {
             fahrenheit: false,
             clock: Clock::H24,
             bits: false,
-            cpu_of_machine: false,
+            // Like btop, for this and the order.
+            cpu_of_machine: true,
             show_args: true,
             tree: false,
             only_mine: false,
             mouse: true,
-            sort: Sort::Cpu,
+            sort: Sort::CpuLazy,
             reverse: false,
             panels: Panel::ALL.to_vec(),
         }
@@ -211,7 +213,7 @@ pub static SETTINGS: &[Setting] = &[
     setting(
         "cpu_percent",
         "Process CPU %",
-        "100% is one core, or the whole machine",
+        "Of one core like top, or of the whole machine like btop",
         Kind::Either(|c| &mut c.cpu_of_machine, "core", "machine"),
     ),
     setting(
@@ -315,6 +317,11 @@ pub fn step_interval(ms: u64, longer: bool) -> u64 {
 }
 
 impl Config {
+    /// How many cores make up 100% when showing what a process uses.
+    pub fn cores(&self, host: &Host) -> f32 {
+        if self.cpu_of_machine { host.core_count().max(1) as f32 } else { 1.0 }
+    }
+
     /// Read settings from text, collecting complaints about lines that make no
     /// sense instead of giving up.
     pub fn parse(text: &str) -> (Config, Vec<String>) {
